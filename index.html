@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kar Küreme</title>
+<meta name="claude:search" content="Parmakla ya da fareyle oynanan bir kar küreme oyunu. Süre bitmeden sokaktaki karı temizler, sıcak çay toplayıp ek süre kazanırsın. Kar temizleme, snow shovel game.">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;800&display=swap');
+:root{--bg:#dfe9f3;--ink:#17324d;--btn:#d63b30;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1e30;--ink:#eaf2fb}}
+:root[data-theme="dark"]{--bg:#0f1e30;--ink:#eaf2fb}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:'Baloo 2',system-ui,sans-serif;text-align:center}
+main{max-width:420px;margin:auto;padding:12px}
+h1{margin:0;font-size:2rem;font-weight:800}
+.hud{display:flex;justify-content:space-between;font-weight:800;margin-bottom:6px}
+.box{position:relative}
+canvas{width:100%;display:block;border-radius:12px;touch-action:none;cursor:grab}
+.ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(10,25,45,.72);color:#fff;border-radius:12px;padding:20px}
+.ov[hidden]{display:none}
+button{font:800 1.2rem 'Baloo 2',system-ui,sans-serif;background:var(--btn);color:#fff;border:0;border-radius:99px;padding:10px 28px;cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+<h1>Kar Küreme</h1>
+<div class="hud"><span id="lv"></span><span id="pc"></span><span id="tm"></span></div>
+<div class="box">
+<canvas id="c" width="360" height="480"></canvas>
+<div class="ov" id="ov">
+<h2 id="t">Sokak kara gömüldü!</h2>
+<p id="m">Parmağını ya da fareyi sürükleyerek karın %92’sini temizle. ☕ çay +5 saniye verir. Buz 🧊 küreği 2 saniye dondurur.</p>
+<button id="go">Küremeye başla</button>
+</div>
+</div>
+<p id="best"></p>
+</main>
+<script>
+const $=id=>document.getElementById(id),c=$('c'),x=c.getContext('2d');
+const S=12,W=30,H=40;
+let snow,items,flakes,level=1,time,play=false,last=null,frozen=0,prev=0;
+let best=0;try{best=+localStorage.getItem('karBest')||0}catch(e){}
+const showBest=()=>$('best').textContent=best?'En iyi: '+best+'. seviye geçildi':'';
+function setup(){
+  snow=Array.from({length:W*H},()=>.8+Math.random()*.2);
+  const put=e=>({e,x:30+Math.random()*300,y:30+Math.random()*420});
+  items=[put('☕'),put('☕')];
+  for(let i=1;i<Math.min(level,6);i++)items.push(put('🧊'));
+  time=Math.max(18,36-level*3);frozen=0;last=null;
+}
+flakes=Array.from({length:60},()=>({x:Math.random()*360,y:Math.random()*480,v:20+Math.random()*40}));
+function clear(px,py){
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+    if(Math.hypot(i*S+6-px,j*S+6-py)<28)snow[j*W+i]=0;
+  }
+  items=items.filter(it=>{
+    if(Math.hypot(it.x-px,it.y-py)>24)return true;
+    if(it.e==='☕')time+=5;else frozen=2;
+    return false;
+  });
+}
+function pos(e){const r=c.getBoundingClientRect();return[(e.clientX-r.left)*360/r.width,(e.clientY-r.top)*480/r.height]}
+function move(e){
+  if(!play||!last||frozen>0)return;
+  const p=pos(e),n=Math.ceil(Math.hypot(p[0]-last[0],p[1]-last[1])/10)||1;
+  for(let k=1;k<=n&&frozen<=0;k++)clear(last[0]+(p[0]-last[0])*k/n,last[1]+(p[1]-last[1])*k/n);
+  last=p;
+}
+c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);last=pos(e);move(e)};
+c.onpointermove=move;
+c.onpointerup=c.onpointercancel=()=>last=null;
+const done=()=>snow.filter(v=>v<.3).length/snow.length;
+function draw(){
+  x.fillStyle='#56616e';x.fillRect(0,0,360,480);
+  x.fillStyle='#e8b93f';for(let y=10;y<480;y+=60)x.fillRect(176,y,8,32);
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+    const v=snow[j*W+i];if(!v)continue;
+    x.fillStyle=`rgba(${(i*7+j*13)%5?244:232},248,255,${v})`;
+    x.beginPath();x.arc(i*S+6,j*S+6,9,0,7);x.fill();
+  }
+  x.font='28px serif';x.textAlign='center';x.textBaseline='middle';
+  items.forEach(it=>x.fillText(it.e,it.x,it.y));
+  x.fillStyle='#fff';flakes.forEach(f=>x.fillRect(f.x,f.y,3,3));
+  if(last&&play){x.font='44px serif';x.fillText(frozen>0?'🥶':'🧹',last[0],last[1]-10)}
+}
+function end(win){
+  play=false;last=null;
+  if(win){if(level>best){best=level;try{localStorage.setItem('karBest',best)}catch(e){}}level++}
+  $('t').textContent=win?'Yol açıldı!':'Süre bitti!';
+  $('m').textContent=win?'Sırada daha yoğun bir kar var.':'Geniş ve düzenli şeritler hâlinde kürersen daha hızlı biter.';
+  $('go').textContent=win?'Sonraki seviye':'Tekrar dene';
+  $('ov').hidden=false;showBest();
+}
+function loop(t){
+  const d=Math.min((t-prev)/1000,.05);prev=t;
+  flakes.forEach(f=>{f.y=(f.y+f.v*d)%480});
+  if(play){
+    time-=d;frozen-=d;
+    for(let k=0;k<level-1;k++){const i=Math.random()*snow.length|0;snow[i]=Math.min(1,snow[i]+.5)}
+    const p=done();
+    $('pc').textContent='%'+Math.floor(p*100)+' temiz';
+    $('tm').textContent='⏱ '+Math.max(0,Math.ceil(time));
+    if(p>=.92)end(true);else if(time<=0)end(false);
+  }
+  $('lv').textContent='Seviye '+level;
+  draw();requestAnimationFrame(loop);
+}
+$('go').onclick=()=>{setup();play=true;$('ov').hidden=true};
+setup();showBest();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
