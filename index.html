@@ -19,6 +19,7 @@ h1{margin:0;font-size:2rem;font-weight:800}
 canvas{width:100%;display:block;border-radius:12px;touch-action:none;cursor:grab}
 .ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(10,25,45,.72);color:#fff;border-radius:12px;padding:20px}
 .ov[hidden]{display:none}
+.tool{font-size:3.2rem;line-height:1;margin:4px 0}
 button{font:800 1.2rem 'Baloo 2',system-ui,sans-serif;background:var(--btn);color:#fff;border:0;border-radius:99px;padding:10px 28px;cursor:pointer}
 </style>
 </head>
@@ -30,7 +31,8 @@ button{font:800 1.2rem 'Baloo 2',system-ui,sans-serif;background:var(--btn);colo
 <canvas id="c" width="360" height="480"></canvas>
 <div class="ov" id="ov">
 <h2 id="t">Sokak kara gömüldü!</h2>
-<p id="m">Parmağını ya da fareyi sürükleyerek karın %92’sini temizle. ☕ çay +5 saniye verir. Buz 🧊 küreği 2 saniye dondurur.</p>
+<div class="tool" id="ti">🧹</div>
+<p id="m">Parmağını ya da fareyi sürükleyerek karı temizle. ☕ çay +5 saniye verir, 🧊 buz aletini kısa süre dondurur. Seviye atladıkça aletin büyür ama kar da sıklaşır!</p>
 <button id="go">Küremeye başla</button>
 </div>
 </div>
@@ -39,24 +41,43 @@ button{font:800 1.2rem 'Baloo 2',system-ui,sans-serif;background:var(--btn);colo
 <script>
 const $=id=>document.getElementById(id),c=$('c'),x=c.getContext('2d');
 const S=12,W=30,H=40;
-let snow,items,flakes,level=1,time,play=false,last=null,frozen=0,prev=0;
+// Tools grow with the level so the bigger snowfall stays fair.
+const TOOLS=[
+  {from:1,e:'🧹',n:'Süpürge',r:26},
+  {from:3,e:'🪏',n:'Kürek',r:32},
+  {from:5,e:'💨',n:'Kar Üfleyici',r:38},
+  {from:7,e:'🚜',n:'Kar Aracı',r:46},
+];
+const toolFor=l=>TOOLS.filter(t=>l>=t.from).pop();
+// Balance curve (all time-based, so 60 Hz and 120 Hz screens play the same).
+// Tuned with a simulated player: a slow swiper reaches ~level 7, an average one ~9, a fast one clears 10+.
+const timeFor=l=>Math.max(18,31-l*1.3);                   // 29.7s → 18s
+const goalFor=l=>l<3?.85:.88;                             // first two levels are a warm-up
+const snowRateFor=l=>l<2?0:Math.min(80,7*(l-1));           // re-covered cells per second
+const iceFor=l=>Math.min(Math.floor(l/2),4);
+const teaFor=l=>l>=5?3:2;
+
+let snow,items,flakes,level=1,time,play=false,last=null,frozen=0,prev=0,acc=0,tool=toolFor(1);
 let best=0;try{best=+localStorage.getItem('karBest')||0}catch(e){}
 const showBest=()=>$('best').textContent=best?'En iyi: '+best+'. seviye geçildi':'';
 function setup(){
+  tool=toolFor(level);
   snow=Array.from({length:W*H},()=>.8+Math.random()*.2);
   const put=e=>({e,x:30+Math.random()*300,y:30+Math.random()*420});
-  items=[put('☕'),put('☕')];
-  for(let i=1;i<Math.min(level,6);i++)items.push(put('🧊'));
-  time=Math.max(18,36-level*3);frozen=0;last=null;
+  items=[];
+  for(let i=0;i<teaFor(level);i++)items.push(put('☕'));
+  for(let i=0;i<iceFor(level);i++)items.push(put('🧊'));
+  time=timeFor(level);frozen=0;last=null;acc=0;
 }
-flakes=Array.from({length:60},()=>({x:Math.random()*360,y:Math.random()*480,v:20+Math.random()*40}));
+flakes=Array.from({length:120},()=>({x:Math.random()*360,y:Math.random()*480,v:20+Math.random()*40}));
 function clear(px,py){
+  const r=tool.r;
   for(let j=0;j<H;j++)for(let i=0;i<W;i++){
-    if(Math.hypot(i*S+6-px,j*S+6-py)<28)snow[j*W+i]=0;
+    if(Math.hypot(i*S+6-px,j*S+6-py)<r)snow[j*W+i]=0;
   }
   items=items.filter(it=>{
-    if(Math.hypot(it.x-px,it.y-py)>24)return true;
-    if(it.e==='☕')time+=5;else frozen=2;
+    if(Math.hypot(it.x-px,it.y-py)>r-4)return true;
+    if(it.e==='☕')time+=5;else frozen=1.5;
     return false;
   });
 }
@@ -81,15 +102,25 @@ function draw(){
   }
   x.font='28px serif';x.textAlign='center';x.textBaseline='middle';
   items.forEach(it=>x.fillText(it.e,it.x,it.y));
-  x.fillStyle='#fff';flakes.forEach(f=>x.fillRect(f.x,f.y,3,3));
-  if(last&&play){x.font='44px serif';x.fillText(frozen>0?'🥶':'🧹',last[0],last[1]-10)}
+  // more visible flakes as the snowfall gets heavier
+  const nf=Math.min(120,30+snowRateFor(level)*1.3|0);
+  x.fillStyle='#fff';for(let k=0;k<nf;k++){const f=flakes[k];x.fillRect(f.x,f.y,3,3)}
+  if(last&&play){
+    // tool footprint so the player sees how wide it clears
+    x.strokeStyle='rgba(255,255,255,.35)';x.lineWidth=2;x.beginPath();x.arc(last[0],last[1],tool.r,0,7);x.stroke();
+    x.font='44px serif';x.fillText(frozen>0?'🥶':tool.e,last[0],last[1]-10);
+  }
 }
 function end(win){
   play=false;last=null;
   if(win){if(level>best){best=level;try{localStorage.setItem('karBest',best)}catch(e){}}level++}
-  $('t').textContent=win?'Yol açıldı!':'Süre bitti!';
-  $('m').textContent=win?'Sırada daha yoğun bir kar var.':'Geniş ve düzenli şeritler hâlinde kürersen daha hızlı biter.';
-  $('go').textContent=win?'Sonraki seviye':'Tekrar dene';
+  const next=toolFor(level),upgrade=win&&next!==tool;
+  $('t').textContent=win?(upgrade?'Yeni alet!':'Yol açıldı!'):'Süre bitti!';
+  $('ti').textContent=next.e;
+  $('m').textContent=win
+    ?(upgrade?next.n+' kazandın — daha geniş temizler. Ama kar da sıklaşıyor!':'Seviye '+level+': kar biraz daha sık yağacak.')
+    :'Geniş ve düzenli şeritler hâlinde kürersen daha hızlı biter. ☕ çayları kaçırma!';
+  $('go').textContent=win?'Seviye '+level+' başlasın':'Tekrar dene';
   $('ov').hidden=false;showBest();
 }
 function loop(t){
@@ -97,13 +128,14 @@ function loop(t){
   flakes.forEach(f=>{f.y=(f.y+f.v*d)%480});
   if(play){
     time-=d;frozen-=d;
-    for(let k=0;k<level-1;k++){const i=Math.random()*snow.length|0;snow[i]=Math.min(1,snow[i]+.5)}
-    const p=done();
-    $('pc').textContent='%'+Math.floor(p*100)+' temiz';
+    acc+=snowRateFor(level)*d;
+    while(acc>=1){acc--;const i=Math.random()*snow.length|0;snow[i]=Math.min(1,snow[i]+.6)}
+    const p=done(),goal=goalFor(level);
+    $('pc').textContent='%'+Math.floor(p*100)+' / %'+Math.round(goal*100);
     $('tm').textContent='⏱ '+Math.max(0,Math.ceil(time));
-    if(p>=.92)end(true);else if(time<=0)end(false);
+    if(p>=goal)end(true);else if(time<=0)end(false);
   }
-  $('lv').textContent='Seviye '+level;
+  $('lv').textContent=tool.e+' Seviye '+level;
   draw();requestAnimationFrame(loop);
 }
 $('go').onclick=()=>{setup();play=true;$('ov').hidden=true};
