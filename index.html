@@ -6,6 +6,7 @@
 <title>Kar Küreme</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9D%84%EF%B8%8F%3C/text%3E%3C/svg%3E">
 <meta name="claude:search" content="Parmakla ya da fareyle oynanan bir kar küreme oyunu. Süre bitmeden sokaktaki karı temizler, sıcak çay toplayıp ek süre kazanırsın. Kar temizleme, snow shovel game.">
+<script data-goatcounter="https://karkureme.goatcounter.com/count" async src="//gc.zgo.at/count.js"></script>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;800&display=swap');
 :root{--bg:#dfe9f3;--ink:#17324d;--btn:#d63b30;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -102,7 +103,7 @@ function showToolIcon(t){tiX.clearRect(0,0,88,88);drawTool(tiX,t.k,44,46,1.7)}
 // ---- Sound (Web Audio, generated on the fly — no files) + vibration ----
 let ac=null,noiseBuf=null,muted=false;try{muted=localStorage.getItem('karMute')==='1'}catch(e){}
 const sndBtn=$('snd');const paintSnd=()=>sndBtn.textContent=muted?'🔇':'🔊';paintSnd();
-sndBtn.onclick=()=>{muted=!muted;try{localStorage.setItem('karMute',muted?'1':'0')}catch(e){}paintSnd();if(!muted){initAudio();tone(880,.08,'sine',.12)}};
+sndBtn.onclick=()=>{muted=!muted;try{localStorage.setItem('karMute',muted?'1':'0')}catch(e){}paintSnd();if(!muted){initAudio();tone(880,.08,'sine',.12)}else track('ses-kapatildi','Ses kapatıldı')};
 function initAudio(){
   if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)();
     noiseBuf=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}catch(e){ac=null}}
@@ -129,6 +130,10 @@ const sfxTea=()=>{tone(660,.12,'sine',.18);tone(990,.18,'sine',.16,0,.09);buzz(4
 const sfxIce=()=>{noise(.25,3500,.7,.25,'highpass');tone(240,.4,'triangle',.18,90);buzz([80,40,80])};
 const sfxWin=up=>{[523,659,784,1047].forEach((f,i)=>tone(f,.22,'triangle',.16,0,i*.1));if(up)[1047,1319].forEach((f,i)=>tone(f,.25,'sine',.12,0,.45+i*.12));buzz([60,40,120])};
 const sfxFail=()=>{tone(330,.5,'sawtooth',.08,165);buzz(220)};
+
+// Anonymous gameplay events for the GoatCounter dashboard (no personal data).
+const track=(path,title)=>{try{window.goatcounter&&window.goatcounter.count&&window.goatcounter.count({path,title:title||path,event:true})}catch(e){}};
+let started=false;
 
 let snow,items,flakes,level=1,time,play=false,last=null,frozen=0,prev=0,acc=0,tool=toolFor(1);
 let best=0;try{best=+localStorage.getItem('karBest')||0}catch(e){}
@@ -191,6 +196,7 @@ function end(win){
   if(win){if(level>best){best=level;try{localStorage.setItem('karBest',best)}catch(e){}}level++}
   const next=toolFor(level),upgrade=win&&next!==tool;
   if(win)sfxWin(upgrade);else sfxFail();
+  track(win?'seviye-'+(level-1)+'-gecildi':'seviye-'+level+'-kaybedildi',win?'Seviye '+(level-1)+' geçildi':'Seviye '+level+' kaybedildi');
   $('t').textContent=win?(upgrade?'Yeni alet!':'Yol açıldı!'):'Süre bitti!';
   showToolIcon(next);
   $('m').textContent=win
@@ -214,7 +220,8 @@ function loop(t){
   $('lv').textContent='Seviye '+level+' · '+tool.n;
   draw();requestAnimationFrame(loop);
 }
-$('go').onclick=()=>{initAudio();setup();play=true;$('ov').hidden=true;tone(520,.1,'triangle',.12)};
+$('go').onclick=()=>{initAudio();setup();play=true;$('ov').hidden=true;tone(520,.1,'triangle',.12);
+  if(!started){started=true;track('oyun-basladi','Oyun başladı')}};
 setup();showToolIcon(tool);showBest();requestAnimationFrame(loop);
 </script>
 </body>
