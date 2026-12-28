@@ -13,25 +13,27 @@
 :root[data-theme="dark"]{--bg:#0f1e30;--ink:#eaf2fb}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:'Baloo 2',system-ui,sans-serif;text-align:center}
 main{max-width:420px;margin:auto;padding:12px}
+header{position:relative}
 h1{margin:0;font-size:2rem;font-weight:800}
+.snd{position:absolute;right:0;top:4px;background:none;color:var(--ink);font-size:1.4rem;padding:4px 8px}
 .hud{display:flex;justify-content:space-between;font-weight:800;margin-bottom:6px}
 .box{position:relative}
-canvas{width:100%;display:block;border-radius:12px;touch-action:none;cursor:grab}
+#c{width:100%;display:block;border-radius:12px;touch-action:none;cursor:grab}
 .ov{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(10,25,45,.72);color:#fff;border-radius:12px;padding:20px}
 .ov[hidden]{display:none}
-.tool{font-size:3.2rem;line-height:1;margin:4px 0}
+#ti{width:88px;height:88px;margin:2px 0}
 button{font:800 1.2rem 'Baloo 2',system-ui,sans-serif;background:var(--btn);color:#fff;border:0;border-radius:99px;padding:10px 28px;cursor:pointer}
 </style>
 </head>
 <body>
 <main>
-<h1>Kar Küreme</h1>
+<header><h1>Kar Küreme</h1><button class="snd" id="snd" aria-label="Sesi aç/kapat">🔊</button></header>
 <div class="hud"><span id="lv"></span><span id="pc"></span><span id="tm"></span></div>
 <div class="box">
 <canvas id="c" width="360" height="480"></canvas>
 <div class="ov" id="ov">
 <h2 id="t">Sokak kara gömüldü!</h2>
-<div class="tool" id="ti">🧹</div>
+<canvas id="ti" width="88" height="88"></canvas>
 <p id="m">Parmağını ya da fareyi sürükleyerek karı temizle. ☕ çay +5 saniye verir, 🧊 buz aletini kısa süre dondurur. Seviye atladıkça aletin büyür ama kar da sıklaşır!</p>
 <button id="go">Küremeye başla</button>
 </div>
@@ -39,23 +41,94 @@ button{font:800 1.2rem 'Baloo 2',system-ui,sans-serif;background:var(--btn);colo
 <p id="best"></p>
 </main>
 <script>
-const $=id=>document.getElementById(id),c=$('c'),x=c.getContext('2d');
+const $=id=>document.getElementById(id),c=$('c'),x=c.getContext('2d'),tiX=$('ti').getContext('2d');
 const S=12,W=30,H=40;
-// Tools grow with the level so the bigger snowfall stays fair.
+// Tools grow with the level; snowfall jumps with each new tool so it stays fair.
 const TOOLS=[
-  {from:1,e:'🧹',n:'Süpürge',r:26},
-  {from:3,e:'🪏',n:'Kürek',r:32},
-  {from:5,e:'💨',n:'Kar Üfleyici',r:38},
-  {from:7,e:'🚜',n:'Kar Aracı',r:46},
+  {from:1,k:'broom',n:'Süpürge',r:26,rate:4},
+  {from:3,k:'shovel',n:'Kürek',r:32,rate:14},
+  {from:5,k:'blower',n:'Kar Üfleyici',r:38,rate:24},
+  {from:7,k:'tractor',n:'Kar Aracı',r:46,rate:36},
 ];
 const toolFor=l=>TOOLS.filter(t=>l>=t.from).pop();
-// Balance curve (all time-based, so 60 Hz and 120 Hz screens play the same).
-// Tuned with a simulated player: a slow swiper reaches ~level 7, an average one ~9, a fast one clears 10+.
+// Tuned with a simulated player: slow swipers clear levels 1-5, average ones ~8, fast ones 10+.
 const timeFor=l=>Math.max(18,31-l*1.3);                   // 29.7s → 18s
-const goalFor=l=>l<3?.85:.88;                             // first two levels are a warm-up
-const snowRateFor=l=>l<2?0:Math.min(80,7*(l-1));           // re-covered cells per second
+const goalFor=l=>l<=5?.88:.92;                            // 88% for levels 1-5, then 92%
+// Snowfall jumps with every new tool, then creeps up +4/s per level within that tool.
+const snowRateFor=l=>{const t=toolFor(l);return Math.min(100,t.rate+4*(l-t.from))};
 const iceFor=l=>Math.min(Math.floor(l/2),4);
 const teaFor=l=>l>=5?3:2;
+
+// ---- Tool drawings (own vector art, so they look the same on every device) ----
+function rr(g,x0,y0,w,h,r){g.beginPath();g.moveTo(x0+r,y0);g.arcTo(x0+w,y0,x0+w,y0+h,r);g.arcTo(x0+w,y0+h,x0,y0+h,r);g.arcTo(x0,y0+h,x0,y0,r);g.arcTo(x0,y0,x0+w,y0,r);g.closePath()}
+const ART={
+  broom(g){g.rotate(-.5);
+    g.fillStyle='#8a5a2b';g.fillRect(-1.8,-22,3.6,30);
+    g.fillStyle='#d63b30';g.fillRect(-5,6,10,4);
+    g.fillStyle='#e9c46a';g.beginPath();g.moveTo(-5,10);g.lineTo(5,10);g.lineTo(10,22);g.lineTo(-10,22);g.closePath();g.fill();
+    g.strokeStyle='#b8902f';g.lineWidth=1;for(let i=-6;i<=6;i+=3){g.beginPath();g.moveTo(i*.5,11);g.lineTo(i,21);g.stroke()}},
+  shovel(g){g.rotate(-.35);
+    g.strokeStyle='#333';g.lineWidth=2.5;g.strokeRect(-5,-23,10,6);
+    g.fillStyle='#8a5a2b';g.fillRect(-1.8,-17,3.6,22);
+    g.fillStyle='#9aa4ad';g.fillRect(-3,4,6,4);
+    g.fillStyle='#d63b30';g.beginPath();g.moveTo(-8,8);g.lineTo(8,8);g.lineTo(10,20);g.quadraticCurveTo(0,25,-10,20);g.closePath();g.fill();
+    g.fillStyle='rgba(255,255,255,.35)';g.fillRect(-6,10,3,8)},
+  blower(g){
+    g.strokeStyle='#222';g.lineWidth=2.5;g.beginPath();g.moveTo(-8,0);g.lineTo(-16,-18);g.moveTo(-3,0);g.lineTo(-10,-18);g.moveTo(-17,-18);g.lineTo(-9,-18);g.stroke();
+    g.fillStyle='#f08c00';rr(g,-14,-2,28,15,3);g.fill();
+    g.fillStyle='#333';rr(g,-11,4,22,7,2);g.fill();
+    g.strokeStyle='#888';g.lineWidth=1.2;for(let i=-9;i<=9;i+=4){g.beginPath();g.moveTo(i,4.5);g.lineTo(i+2,10.5);g.stroke()}
+    g.fillStyle='#f08c00';g.save();g.translate(7,-2);g.rotate(.5);g.fillRect(-2.5,-15,5,15);g.fillRect(-4,-17,9,4);g.restore();
+    g.fillStyle='#fff';[[16,-20],[19,-15],[14,-24]].forEach(([a,b])=>{g.beginPath();g.arc(a,b,1.6,0,7);g.fill()});
+    g.fillStyle='#222';g.beginPath();g.arc(-8,15,4,0,7);g.arc(8,15,4,0,7);g.fill()},
+  tractor(g){
+    g.fillStyle='#9aa4ad';g.fillRect(-22,-1,5,18);g.fillStyle='#6c757d';g.fillRect(-18,6,4,3);
+    g.fillStyle='#d63b30';rr(g,-15,-3,22,12,2);g.fill();
+    g.fillStyle='#d63b30';g.fillRect(-1,-17,13,15);
+    g.fillStyle='#bfe3ff';g.fillRect(1.5,-14.5,8,8);
+    g.fillStyle='#333';g.fillRect(-11,-11,2.5,8);
+    g.fillStyle='#222';g.beginPath();g.arc(8,11,9,0,7);g.fill();g.fillStyle='#ffc107';g.beginPath();g.arc(8,11,3.5,0,7);g.fill();
+    g.fillStyle='#222';g.beginPath();g.arc(-9,13,5,0,7);g.fill();g.fillStyle='#ffc107';g.beginPath();g.arc(-9,13,2,0,7);g.fill()}
+};
+function drawTool(g,k,cx,cy,s,frozen){
+  g.save();g.translate(cx,cy);g.scale(s,s);
+  if(frozen)g.globalAlpha=.55;
+  ART[k](g);
+  g.restore();
+  if(frozen){g.save();g.strokeStyle='#7fd3ff';g.lineWidth=3;g.beginPath();g.arc(cx,cy,24*s,0,7);g.stroke();g.restore()}
+}
+function showToolIcon(t){tiX.clearRect(0,0,88,88);drawTool(tiX,t.k,44,46,1.7)}
+
+// ---- Sound (Web Audio, generated on the fly — no files) + vibration ----
+let ac=null,noiseBuf=null,muted=false;try{muted=localStorage.getItem('karMute')==='1'}catch(e){}
+const sndBtn=$('snd');const paintSnd=()=>sndBtn.textContent=muted?'🔇':'🔊';paintSnd();
+sndBtn.onclick=()=>{muted=!muted;try{localStorage.setItem('karMute',muted?'1':'0')}catch(e){}paintSnd();if(!muted){initAudio();tone(880,.08,'sine',.12)}};
+function initAudio(){
+  if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)();
+    noiseBuf=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}catch(e){ac=null}}
+  if(ac&&ac.state==='suspended')ac.resume();
+}
+function tone(f,dur,type,vol,f2,delay){
+  if(muted||!ac)return;const t0=ac.currentTime+(delay||0),o=ac.createOscillator(),g=ac.createGain();
+  o.type=type;o.frequency.setValueAtTime(f,t0);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t0+dur);
+  g.gain.setValueAtTime(vol,t0);g.gain.exponentialRampToValueAtTime(.001,t0+dur);
+  o.connect(g).connect(ac.destination);o.start(t0);o.stop(t0+dur+.02);
+}
+function noise(dur,freq,q,vol,type){
+  if(muted||!ac)return;const t0=ac.currentTime,s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();
+  s.buffer=noiseBuf;f.type=type||'bandpass';f.frequency.value=freq;f.Q.value=q;
+  g.gain.setValueAtTime(vol,t0);g.gain.exponentialRampToValueAtTime(.001,t0+dur);
+  s.connect(f).connect(g).connect(ac.destination);s.start(t0,Math.random()*.5);s.stop(t0+dur+.02);
+}
+const buzz=p=>{if(!muted&&navigator.vibrate)try{navigator.vibrate(p)}catch(e){}};
+const TOOL_PITCH={broom:2400,shovel:1300,blower:700,tractor:380};
+let lastScrape=0;
+function sfxScrape(){const now=performance.now();if(now-lastScrape<85)return;lastScrape=now;
+  noise(.09,TOOL_PITCH[tool.k]*(0.85+Math.random()*.3),1.2,.16);if(now%3<1)buzz(8)}
+const sfxTea=()=>{tone(660,.12,'sine',.18);tone(990,.18,'sine',.16,0,.09);buzz(40)};
+const sfxIce=()=>{noise(.25,3500,.7,.25,'highpass');tone(240,.4,'triangle',.18,90);buzz([80,40,80])};
+const sfxWin=up=>{[523,659,784,1047].forEach((f,i)=>tone(f,.22,'triangle',.16,0,i*.1));if(up)[1047,1319].forEach((f,i)=>tone(f,.25,'sine',.12,0,.45+i*.12));buzz([60,40,120])};
+const sfxFail=()=>{tone(330,.5,'sawtooth',.08,165);buzz(220)};
 
 let snow,items,flakes,level=1,time,play=false,last=null,frozen=0,prev=0,acc=0,tool=toolFor(1);
 let best=0;try{best=+localStorage.getItem('karBest')||0}catch(e){}
@@ -71,21 +144,23 @@ function setup(){
 }
 flakes=Array.from({length:120},()=>({x:Math.random()*360,y:Math.random()*480,v:20+Math.random()*40}));
 function clear(px,py){
-  const r=tool.r;
+  const r=tool.r;let n=0;
   for(let j=0;j<H;j++)for(let i=0;i<W;i++){
-    if(Math.hypot(i*S+6-px,j*S+6-py)<r)snow[j*W+i]=0;
+    const k=j*W+i;if(snow[k]&&Math.hypot(i*S+6-px,j*S+6-py)<r){if(snow[k]>=.3)n++;snow[k]=0}
   }
   items=items.filter(it=>{
     if(Math.hypot(it.x-px,it.y-py)>r-4)return true;
-    if(it.e==='☕')time+=5;else frozen=1.5;
+    if(it.e==='☕'){time+=5;sfxTea()}else{frozen=1.5;sfxIce()}
     return false;
   });
+  return n;
 }
 function pos(e){const r=c.getBoundingClientRect();return[(e.clientX-r.left)*360/r.width,(e.clientY-r.top)*480/r.height]}
 function move(e){
   if(!play||!last||frozen>0)return;
-  const p=pos(e),n=Math.ceil(Math.hypot(p[0]-last[0],p[1]-last[1])/10)||1;
-  for(let k=1;k<=n&&frozen<=0;k++)clear(last[0]+(p[0]-last[0])*k/n,last[1]+(p[1]-last[1])*k/n);
+  const p=pos(e),n=Math.ceil(Math.hypot(p[0]-last[0],p[1]-last[1])/10)||1;let got=0;
+  for(let k=1;k<=n&&frozen<=0;k++)got+=clear(last[0]+(p[0]-last[0])*k/n,last[1]+(p[1]-last[1])*k/n);
+  if(got)sfxScrape();
   last=p;
 }
 c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);last=pos(e);move(e)};
@@ -103,22 +178,23 @@ function draw(){
   x.font='28px serif';x.textAlign='center';x.textBaseline='middle';
   items.forEach(it=>x.fillText(it.e,it.x,it.y));
   // more visible flakes as the snowfall gets heavier
-  const nf=Math.min(120,30+snowRateFor(level)*1.3|0);
+  const nf=Math.min(120,30+snowRateFor(level)*1.8|0);
   x.fillStyle='#fff';for(let k=0;k<nf;k++){const f=flakes[k];x.fillRect(f.x,f.y,3,3)}
   if(last&&play){
     // tool footprint so the player sees how wide it clears
     x.strokeStyle='rgba(255,255,255,.35)';x.lineWidth=2;x.beginPath();x.arc(last[0],last[1],tool.r,0,7);x.stroke();
-    x.font='44px serif';x.fillText(frozen>0?'🥶':tool.e,last[0],last[1]-10);
+    drawTool(x,tool.k,last[0],last[1]-12,1.15,frozen>0);
   }
 }
 function end(win){
   play=false;last=null;
   if(win){if(level>best){best=level;try{localStorage.setItem('karBest',best)}catch(e){}}level++}
   const next=toolFor(level),upgrade=win&&next!==tool;
+  if(win)sfxWin(upgrade);else sfxFail();
   $('t').textContent=win?(upgrade?'Yeni alet!':'Yol açıldı!'):'Süre bitti!';
-  $('ti').textContent=next.e;
+  showToolIcon(next);
   $('m').textContent=win
-    ?(upgrade?next.n+' kazandın — daha geniş temizler. Ama kar da sıklaşıyor!':'Seviye '+level+': kar biraz daha sık yağacak.')
+    ?(upgrade?next.n+' kazandın — daha geniş temizler. Ama kar da yoğunlaşıyor!':'Seviye '+level+': kar biraz daha sık yağacak.')+(level===6?' Artık hedef %92!':'')
     :'Geniş ve düzenli şeritler hâlinde kürersen daha hızlı biter. ☕ çayları kaçırma!';
   $('go').textContent=win?'Seviye '+level+' başlasın':'Tekrar dene';
   $('ov').hidden=false;showBest();
@@ -135,11 +211,11 @@ function loop(t){
     $('tm').textContent='⏱ '+Math.max(0,Math.ceil(time));
     if(p>=goal)end(true);else if(time<=0)end(false);
   }
-  $('lv').textContent=tool.e+' Seviye '+level;
+  $('lv').textContent='Seviye '+level+' · '+tool.n;
   draw();requestAnimationFrame(loop);
 }
-$('go').onclick=()=>{setup();play=true;$('ov').hidden=true};
-setup();showBest();requestAnimationFrame(loop);
+$('go').onclick=()=>{initAudio();setup();play=true;$('ov').hidden=true;tone(520,.1,'triangle',.12)};
+setup();showToolIcon(tool);showBest();requestAnimationFrame(loop);
 </script>
 </body>
 </html>
